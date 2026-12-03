@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/els0r/dynip-ng/pkg/cfg"
@@ -234,9 +235,62 @@ func getExternalIPAddress(ctx context.Context) (net.IP, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(reply.Answer) == 0 {
-		return nil, fmt.Errorf("empty resource record returned")
+	return externalIPFromReply(reply)
+}
+
+// externalIPFromReply extracts the first A record from a DNS reply and checks that it
+// is a public IPv4 address. The reply arrives over plain, unauthenticated DNS, so it is
+// not trusted to carry anything that should end up in DNS records or config files
+func externalIPFromReply(reply *dns.Msg) (net.IP, error) {
+	if reply == nil {
+		return nil, fmt.Errorf("no DNS reply received")
 	}
-	r := reply.Answer[0]
-	return r.(*dns.A).A, nil
+	if reply.Rcode != dns.RcodeSuccess {
+		return nil, fmt.Errorf("DNS query failed: %s", dns.RcodeToString[reply.Rcode])
+	}
+	for _, rr := range reply.Answer {
+		a, ok := rr.(*dns.A)
+		if !ok {
+			continue
+		}
+		if err := validatePublicIPv4(a.A); err != nil {
+			return nil, err
+		}
+		return a.A, nil
+	}
+	return nil, fmt.Errorf("no A record in DNS reply")
+}
+
+// nonPublicIPv4 lists special-purpose IPv4 ranges (RFC 6890 et al.) that are not
+// caught by the net/netip classification helpers
+var nonPublicIPv4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),       // "this" network
+	netip.MustParsePrefix("100.64.0.0/10"),   // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
+	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking
+	netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
+	netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, incl. broadcast
+}
+
+// validatePublicIPv4 returns an error if ip is not a publicly routable IPv4 unicast address
+func validatePublicIPv4(ip net.IP) error {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return fmt.Errorf("invalid IP address %q", ip)
+	}
+	addr = addr.Unmap()
+	if !addr.Is4() {
+		return fmt.Errorf("%s is not an IPv4 address", addr)
+	}
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
+		return fmt.Errorf("%s is not a public IPv4 address", addr)
+	}
+	for _, p := range nonPublicIPv4 {
+		if p.Contains(addr) {
+			return fmt.Errorf("%s is in special-purpose range %s", addr, p)
+		}
+	}
+	return nil
 }

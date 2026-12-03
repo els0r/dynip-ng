@@ -21,7 +21,7 @@ func main() {
 
 	output := fmt.Sprintf(outputFormat, time.Now().In(time.UTC).Format(time.UnixDate), version)
 
-	err := os.WriteFile("git_version.go", []byte(output), 0664)
+	err := os.WriteFile("git_version.go", []byte(output), 0o644)
 	if err != nil {
 		panic(err)
 	}

@@ -269,3 +269,17 @@ func ParseFile(path string) (*Config, error) {
 	defer fd.Close()
 	return Parse(fd)
 }
+
+// CheckPermissions returns an error if the configuration file at path can be read by
+// anyone other than its owner. The file can hold Cloudflare credentials, so it should
+// be mode 0600 (or stricter)
+func CheckPermissions(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if perm := fi.Mode().Perm(); perm&0o077 != 0 {
+		return fmt.Errorf("config file %s is accessible by group/others (mode %04o) and may contain credentials: consider `chmod 600 %s`", path, perm, path)
+	}
+	return nil
+}

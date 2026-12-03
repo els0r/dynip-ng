@@ -16,7 +16,7 @@ var (
 
 func TestMain(m *testing.M) {
 	// make sure all file artefacts are removed
-	err := os.MkdirAll(testDataDir, 0777)
+	err := os.MkdirAll(testDataDir, 0o755)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "test directory creation failed: %s", err)
 		os.Exit(1)
