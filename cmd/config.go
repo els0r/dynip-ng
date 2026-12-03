@@ -37,6 +37,10 @@ all parameters have been provided`,
 			return err
 		}
 		fmt.Printf("Config:\n\t%s\n", config)
+
+		if err := cfg.CheckPermissions(cfgPath); err != nil {
+			fmt.Printf("Warning: %s\n", err)
+		}
 		return nil
 	},
 }

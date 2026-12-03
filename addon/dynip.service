@@ -1,14 +1,45 @@
 # systemd service
 [Unit]
 Description=Dynamic IP Updater
-After=network.target syslog.target
+Wants=network-online.target
+After=network-online.target syslog.target
 
 [Service]
 ExecStart=/opt/dynip/bin/dynip-ng run -c /opt/dynip/etc/dynip-ng.yaml
 StandardOutput=syslog
 Restart=on-failure
 
+# Hardening.
+#
+# dynip-ng runs as root and keeps full filesystem access on purpose: the file
+# destination may write anywhere the config points to (e.g. caddy config owned
+# by another user). Everything below only takes away what it never needs.
+
+# root, but only with the capabilities needed to replace files owned by other
+# users while keeping their ownership
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+
+# no hardware, kernel or system-wide state
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# process restrictions
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+# IPv4/IPv6 for DNS and the Cloudflare API, netlink for interface addresses,
+# unix sockets for the system resolver and syslog
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+
 [Install]
 WantedBy=multi-user.target
-Alias=dnyip.service
-

@@ -39,6 +39,10 @@ attributes. For example the A record on Cloudflare.`,
 		}
 		logging.Get().Debug("Initialized logger")
 
+		if err := cfg.CheckPermissions(cfgPath); err != nil {
+			logging.Get().Warn(err)
+		}
+
 		// create updaters
 		var updaters []update.Updater
 		dests := config.Destinations

@@ -51,7 +51,7 @@ func (f *File) Reset() error {
 
 func (f *File) open(mode int) error {
 	var err error
-	f.fd, err = os.OpenFile(f.path, mode, 0666)
+	f.fd, err = os.OpenFile(f.path, mode, 0o600)
 	return err
 }
 
