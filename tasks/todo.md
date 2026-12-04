@@ -70,7 +70,10 @@ logging:
   - `listener.New` has no ctx, so its one debug line uses `logging.Logger()`.
   - `Listener.Run(ctx)` now blocks until ctx is done (was: returns a stop channel). The listener test now also asserts that Run returns after cancel.
 - Verified: build (darwin/linux/windows), vet (darwin/linux), `go test -race ./...`; manual runs with JSON and logfmt configs, and clean exit on SIGTERM.
-- Pre-existing bugs seen, not fixed here:
-  - `getLocalAddress` returns the interface's first address of any family. On macOS en0 that is IPv6 link-local, so `ipv4` is empty and the file destination is written empty. Should pick the first IPv4.
-  - `update()` defers `func(err error){...}(err)`, which captures `err` (nil) at defer time, so the state is never reset on failure.
-  - Config errors print cobra's usage text (`SilenceUsage` not set).
+- Pre-existing bugs seen here were fixed in a follow-up (see below).
+
+# Pre-existing issues fixed
+- [x] `getLocalAddress` picks the interface's first IPv4 address (via `firstIPv4`) and errors if there is none. Before, macOS `en0` returned its IPv6 link-local address and the file destination was written empty. Verified: en0 now resolves to its IPv4.
+- [x] `update()` reset-on-failure defer now reads `err` at return (closure, not a parameter). `err` is set when the IP lookup fails, any destination update fails, or the state write fails. A failed state *read* no longer counts. Tests: `TestUpdateStateHandling`.
+- [x] Root `PersistentPreRun` sets `SilenceUsage`: config/runtime errors print only `Error: ...`, invalid flags still print usage.
+- Verified: `go build`, `go vet` (darwin + linux), `go test -race ./...` pass.

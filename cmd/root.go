@@ -42,6 +42,11 @@ File
 
 Take a source template (with a placeholder for an IP) and write the rendered
 template to output`,
+	// flags have been parsed once this runs: usage is still printed for invalid
+	// flags or arguments, but not for errors returned by the command itself (e.g. a bad config)
+	PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+		cmd.SilenceUsage = true
+	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
