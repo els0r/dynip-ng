@@ -15,6 +15,7 @@ import (
 var (
 	BuildTime = time.Time{}
 	GitSHA    = ""
+	Semver    = ""
 )
 
 // Version returns a newline-terminated string describing the current
@@ -24,12 +25,27 @@ func Version() string {
 		return "devel\n"
 	}
 
-	str := fmt.Sprintf(`    Build time:     %s
+	str := fmt.Sprintf(`    Version:        %s
+    Build time:     %s
     Git hash:       %s
     Go version:     %s
-`, BuildTime.In(time.UTC).Format(time.Stamp+" 2006 UTC"),
+`, Short(),
+		BuildTime.In(time.UTC).Format(time.Stamp+" 2006 UTC"),
 		GitSHA,
 		runtime.Version(),
 	)
 	return str
+}
+
+// Short returns the release version if one was stamped, the git hash
+// otherwise, and "devel" for unstamped builds.
+func Short() string {
+	switch {
+	case Semver != "":
+		return Semver
+	case GitSHA != "":
+		return GitSHA
+	default:
+		return "devel"
+	}
 }

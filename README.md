@@ -15,7 +15,9 @@ Cloudflare has an API and `go` provides a templating language. This small tool l
 
 ## How to install
 
-The easiest way is to run
+Pre-built archives for `linux/amd64`, `linux/arm64` and `linux/armv7` are attached to every [GitHub release](https://github.com/els0r/dynip-ng/releases). See [How to deploy](#how-to-deploy) for unpacking them.
+
+To build from source, run
 
 ```bash
 go get github.com/els0r/dynip-ng
@@ -57,6 +59,17 @@ If you want to deploy the TAR archive with the pre-defined directory structure (
 ```bash
 tar xf dynip.tar.bz2 -C / --strip-components=2
 ```
+
+## How to release
+
+Releases are cut from `master` with [git-cliff](https://git-cliff.org), which derives the next version and the changelog from [Conventional Commits](https://www.conventionalcommits.org) (PR titles are checked in CI):
+
+```bash
+./scripts/release.sh
+git push --follow-tags
+```
+
+Pushing the tag triggers the [release workflow](./.github/workflows/release.yml), which creates the GitHub release and attaches the archives.
 
 ## Bug Reports
 

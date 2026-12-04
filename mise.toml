@@ -1,0 +1,4 @@
+# Toolchain versions used locally and by .github/workflows/release.yml.
+
+[tools]
+git-cliff = "2"

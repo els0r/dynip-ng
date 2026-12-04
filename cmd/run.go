@@ -88,16 +88,12 @@ attributes. For example the A record on Cloudflare.`,
 
 // initLogging sets up the program-wide logger from the logging configuration
 func initLogging(c *cfg.LoggingConfig) (logging.ShutdownFunc, error) {
-	ver := version.GitSHA
-	if ver == "" {
-		ver = "devel"
-	}
 	return logging.Init(
 		logging.LevelFromString(c.Level),
 		logging.Encoding(c.Encoding),
 		logging.WithFileOutput(c.Output),
 		logging.WithName("dynip-ng"),
-		logging.WithVersion(ver),
+		logging.WithVersion(version.Short()),
 	)
 }
 

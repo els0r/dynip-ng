@@ -2,3 +2,5 @@ absolute
 dynip.tar.*
 coverage.txt
 example.*
+dynip-ng_*.tar.bz2*
+pkg/version/git_version.go

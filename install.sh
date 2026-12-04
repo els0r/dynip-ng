@@ -3,6 +3,7 @@
 set -eufo pipefail
 
 BASE=./absolute
+ARCHIVE=${ARCHIVE:-dynip.tar.bz2}
 
 rm -rf ${BASE}
 
@@ -14,7 +15,9 @@ mkdir -p ${BASE}/opt/dynip/bin \
 echo "*** installing binary ***"
 cd pkg/version
 export COMMIT_SHA=$( git rev-parse HEAD )
-go generate
+export VERSION=${VERSION:-$( git describe --tags --always --dirty )}
+# make_version.go runs on the host, not the release target
+GOOS= GOARCH= GOARM= go generate
 cd ../../
 
 go build -o ${BASE}/opt/dynip/bin
@@ -25,4 +28,4 @@ cp addon/dynip-ng.yml.example ${BASE}/opt/dynip/etc/dynip-ng.yml.example
 
 echo "*** creating deployable archive ***"
 # create an archive
-tar cjf dynip.tar.bz2 ${BASE} 2>&1 > /dev/null
+tar cjf ${ARCHIVE} ${BASE} 2>&1 > /dev/null
