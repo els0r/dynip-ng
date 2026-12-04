@@ -11,3 +11,9 @@ dynip-ng exists to (a) update Cloudflare DNS records and (b) rewrite arbitrary u
 When the user chose a clean break for a removed config key, I still kept the field around to detect it and reject old configs with a migration message, plus a README migration section. That is the compatibility dance they had just declined. This is a small personal project, not a widely used library.
 
 **Rule:** When the user opts out of backward compatibility, remove the old thing outright. No detection shims, no deprecation errors, no migration docs unless asked. Size the ceremony to the project.
+
+## Describe the outcome, not the path, and keep other repos out
+
+A PR description and commit message named the private repo the workflow came from and explained what was changed from it ("instead of container images"). That leaked a private repo name into a public one and made reviewers read about a process they don't need.
+
+**Rule:** PR descriptions, commit messages and docs say what the change makes available. Don't mention sources, alternatives that were dropped, or how the work was done. Never name another repo unless the user asks.
