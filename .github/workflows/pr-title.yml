@@ -1,0 +1,52 @@
+name: Validate PR Title
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check title against Conventional Commits spec
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+
+          # Conventional Commits v1.0.0
+          #   <type>[optional scope][!]: <description>
+          # Allowed types follow the Angular convention which is the de-facto
+          # superset most tooling (commitlint, release-please, ...) recognises.
+          pattern='^(feat|fix|build|chore|ci|docs|style|refactor|perf|test|revert)(\([a-z0-9._/-]+\))?!?: .+'
+
+          printf 'PR title: %s\n' "$PR_TITLE"
+
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            cat <<'MSG' >&2
+          ::error::PR title does not follow the Conventional Commits spec.
+
+          Expected format:
+            <type>[optional scope][!]: <description>
+
+          Allowed types:
+            feat, fix, build, chore, ci, docs, style, refactor, perf, test, revert
+
+          Examples:
+            feat: add Route53 destination
+            fix(cloudflare): handle empty zone list
+            refactor!: drop legacy logging config
+
+          See https://www.conventionalcommits.org/en/v1.0.0/#specification
+          MSG
+            exit 1
+          fi
+
+          echo "PR title conforms to Conventional Commits."

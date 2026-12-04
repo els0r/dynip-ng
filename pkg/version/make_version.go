@@ -3,7 +3,7 @@
 // The make_version program is run by go generate to compile a version stamp
 // to be compiled into the binary
 // It does nothing unless $COMMIT_SHA is set, which is true only during
-// the release process.
+// the release process. $VERSION (e.g. the release tag) is optional.
 package main
 
 import (
@@ -14,12 +14,12 @@ import (
 
 func main() {
 
-	version := os.Getenv("COMMIT_SHA")
-	if version == "" {
+	sha := os.Getenv("COMMIT_SHA")
+	if sha == "" {
 		return
 	}
 
-	output := fmt.Sprintf(outputFormat, time.Now().In(time.UTC).Format(time.UnixDate), version)
+	output := fmt.Sprintf(outputFormat, time.Now().In(time.UTC).Format(time.UnixDate), sha, os.Getenv("VERSION"))
 
 	err := os.WriteFile("git_version.go", []byte(output), 0o644)
 	if err != nil {
@@ -41,5 +41,6 @@ func init() {
         panic(err)
     }
     GitSHA = fmt.Sprintf("%%s", %[2]q)
+    Semver = %[3]q
 }
 `
