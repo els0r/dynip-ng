@@ -12,8 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/els0r/dynip-ng/pkg/cfg"
-	"github.com/els0r/dynip-ng/pkg/logging"
-	log "github.com/els0r/log"
+	"github.com/els0r/telemetry/logging"
 )
 
 // FileUpdate supplies methods to update the IP in a template and write it to an output file
@@ -21,7 +20,6 @@ type FileUpdate struct {
 	templatePath      string
 	outputPath        string
 	outputWriteCloser io.WriteCloser
-	log               log.Logger
 }
 
 // FOption can be used to configure optional parameters for the file updater
@@ -39,7 +37,6 @@ func NewFileUpdate(cfg *cfg.FileConfig, opts ...FOption) (*FileUpdate, error) {
 	f := &FileUpdate{
 		templatePath: cfg.Template,
 		outputPath:   cfg.Output,
-		log:          logging.Get(),
 	}
 
 	// apply options
@@ -61,8 +58,9 @@ func (f *FileUpdate) Name() string {
 
 // Update takes the IP and writes it to the specified output file using the provided
 // input template
-func (f *FileUpdate) Update(_ context.Context, ip string) error {
-	f.log.Debugf("updating file: %s", f.outputPath)
+func (f *FileUpdate) Update(ctx context.Context, ip string) error {
+	logger := logging.FromContext(ctx).With("path", f.outputPath)
+	logger.Debug("updating file")
 
 	// parse template file
 	templ, err := template.ParseFiles(f.templatePath)
@@ -85,7 +83,7 @@ func (f *FileUpdate) Update(_ context.Context, ip string) error {
 			// atomic replacement needs write access to the directory and the right to keep the
 			// file's owner. Without them (e.g. running unprivileged against a group-writable
 			// file), fall back to rewriting the file in place
-			f.log.Debugf("atomic write of %s not permitted (%s), rewriting in place", f.outputPath, err)
+			logger.Debug("atomic write not permitted, rewriting in place", "error", err)
 			return os.WriteFile(f.outputPath, buf.Bytes(), defaultOutputMode)
 		}
 		return err

@@ -2,11 +2,11 @@
 [Unit]
 Description=Dynamic IP Updater
 Wants=network-online.target
-After=network-online.target syslog.target
+After=network-online.target
 
 [Service]
 ExecStart=/opt/dynip/bin/dynip-ng run -c /opt/dynip/etc/dynip-ng.yaml
-StandardOutput=syslog
+StandardOutput=journal
 Restart=on-failure
 
 # Hardening.
@@ -38,7 +38,7 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 
 # IPv4/IPv6 for DNS and the Cloudflare API, netlink for interface addresses,
-# unix sockets for the system resolver and syslog
+# unix sockets for the system resolver and the journal
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
 
 [Install]

@@ -9,8 +9,9 @@ import (
 	"github.com/els0r/dynip-ng/pkg/cfg"
 	"github.com/els0r/dynip-ng/pkg/listener"
 	"github.com/els0r/dynip-ng/pkg/listener/state"
-	"github.com/els0r/dynip-ng/pkg/logging"
 	"github.com/els0r/dynip-ng/pkg/update"
+	"github.com/els0r/dynip-ng/pkg/version"
+	"github.com/els0r/telemetry/logging"
 	"github.com/spf13/cobra"
 )
 
@@ -23,8 +24,8 @@ attributes. For example the A record on Cloudflare.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 
 		// we quit on encountering SIGTERM or SIGINT
-		sigExitChan := make(chan os.Signal, 1)
-		signal.Notify(sigExitChan, syscall.SIGTERM, os.Interrupt)
+		ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, os.Interrupt)
+		defer stop()
 
 		// parse config
 		config, err := cfg.ParseFile(cfgPath)
@@ -33,14 +34,15 @@ attributes. For example the A record on Cloudflare.`,
 		}
 
 		// initialize logger
-		err = logging.Init(config.Logging)
+		shutdown, err := initLogging(config.Logging)
 		if err != nil {
 			return err
 		}
-		logging.Get().Debug("Initialized logger")
+		defer shutdown()
+		logger := logging.FromContext(ctx)
 
 		if err := cfg.CheckPermissions(cfgPath); err != nil {
-			logging.Get().Warn(err)
+			logger.Warn("insecure config file permissions", "path", cfgPath, "error", err)
 		}
 
 		// create updaters
@@ -53,7 +55,7 @@ attributes. For example the A record on Cloudflare.`,
 				return err
 			}
 			updaters = append(updaters, cu)
-			logging.Get().Debug("Initialized cloudflare updates")
+			logger.Debug("initialized updater", "destination", cu.Name())
 		}
 		if dests.File != nil {
 			fu, err := update.NewFileUpdate(dests.File)
@@ -61,7 +63,7 @@ attributes. For example the A record on Cloudflare.`,
 				return err
 			}
 			updaters = append(updaters, fu)
-			logging.Get().Debug("Initialized file updates")
+			logger.Debug("initialized updater", "destination", fu.Name())
 		}
 
 		// prepare the state
@@ -69,7 +71,7 @@ attributes. For example the A record on Cloudflare.`,
 		if err != nil {
 			return fmt.Errorf("failed to create state: %s", err)
 		}
-		logging.Get().Debug("Initialized state tracking")
+		logger.Debug("initialized state tracking", "type", config.State.Type)
 
 		// create listener
 		var l *listener.Listener
@@ -78,16 +80,25 @@ attributes. For example the A record on Cloudflare.`,
 			return fmt.Errorf("failed to create listener: %s", err)
 		}
 
-		// and run it
-		logging.Get().Debug("Spawning listener")
-		stop := l.Run()
-
-		// listen for the exit signal and stop the listener
-		<-sigExitChan
-		stop <- struct{}{}
-
+		// and run it until we receive an exit signal
+		l.Run(ctx)
 		return nil
 	},
+}
+
+// initLogging sets up the program-wide logger from the logging configuration
+func initLogging(c *cfg.LoggingConfig) (logging.ShutdownFunc, error) {
+	ver := version.GitSHA
+	if ver == "" {
+		ver = "devel"
+	}
+	return logging.Init(
+		logging.LevelFromString(c.Level),
+		logging.Encoding(c.Encoding),
+		logging.WithFileOutput(c.Output),
+		logging.WithName("dynip-ng"),
+		logging.WithVersion(ver),
+	)
 }
 
 func init() {
