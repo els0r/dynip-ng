@@ -37,9 +37,13 @@ destinations:
         template: /opt/caddy/etc/sites-enabled.gotmpl
         output: /opt/caddy/etc/sites-enabled
 
-# configure logging
-# for supported configurations, check
-# https://github.com/els0r/log
+# configure logging (all fields optional, defaults shown)
+# see https://github.com/els0r/telemetry/tree/main/logging
 logging:
-    destination: console
-    level: debug
+    # debug, info, warn or error
+    level: info
+    # logfmt, json or plain
+    encoding: logfmt
+    # stdout, stderr, devnull or a file path. Under systemd, keep stdout:
+    # it ends up in the journal
+    output: stdout

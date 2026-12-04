@@ -46,7 +46,12 @@ func TestListener(t *testing.T) {
 			}
 
 			// and run it
-			stop := l.Run()
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				l.Run(ctx)
+				close(done)
+			}()
 
 			// wait for at least one ticker cycle to complete
 			// TODO: this slows down the test significatly, since the minimum
@@ -54,7 +59,12 @@ func TestListener(t *testing.T) {
 			time.Sleep(time.Duration(config.Interval)*time.Minute + 5*time.Second)
 
 			// check if the listener can be stopped
-			stop <- struct{}{}
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("listener did not stop after context cancellation")
+			}
 		})
 	}
 }

@@ -29,7 +29,7 @@ This will fetch the source code, compile it (with the version baked into the bin
 
 Check [the example configuration](./addon/dynip-ng.yml.example) for how to configure the tool.
 
-It can be verified with
+The configuration can be verified with
 
 ```bash
 dynip-ng config -c /path/to/config/file

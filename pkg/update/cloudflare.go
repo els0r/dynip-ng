@@ -6,16 +6,13 @@ import (
 
 	cloudflare "github.com/cloudflare/cloudflare-go"
 	"github.com/els0r/dynip-ng/pkg/cfg"
-	"github.com/els0r/dynip-ng/pkg/logging"
-
-	log "github.com/els0r/log"
+	"github.com/els0r/telemetry/logging"
 )
 
 // CloudFlareUpdate communicates with the cloudflare API to change records
 type CloudFlareUpdate struct {
 	api CloudflareAPI
 	cfg *cfg.CloudflareAPI
-	log log.Logger
 }
 
 // CloudflareAPI allows us to decouple the third-party CloudFlare API implementation.
@@ -43,9 +40,6 @@ func NewCloudFlareUpdate(cfg *cfg.CloudflareAPI, opts ...CFOption) (*CloudFlareU
 	// store zone and record update config
 	c.cfg = cfg
 
-	// initialize the logger
-	c.log = logging.Get()
-
 	// Construct a new API object
 	var err error
 	if cfg.Access.Token != "" {
@@ -72,13 +66,14 @@ func (c *CloudFlareUpdate) Name() string {
 
 // Update changes the record from the config in Cloudflare to `ip`
 func (c *CloudFlareUpdate) Update(ctx context.Context, IP string) error {
+	logger := logging.FromContext(ctx)
 
 	// update counters
 	recordsUpdated := 0
 	currentUpdateCount := 0
 
 	for name, zoneCfg := range c.cfg.Zones {
-		c.log.Debugf("updating Cloudflare zone: %s", name)
+		logger.Debug("updating Cloudflare zone", "zone", name)
 
 		// Fetch the zone ID
 		zoneID, err := c.api.ZoneIDByName(name)
@@ -124,7 +119,7 @@ func (c *CloudFlareUpdate) Update(ctx context.Context, IP string) error {
 					if err != nil {
 						return err
 					}
-					c.log.Debugf("updated A record '%s' with IP address '%s'", recordToUpdate, IP)
+					logger.Debug("updated A record", "record", recordToUpdate, "ip", IP)
 					recordsUpdated++
 				}
 			}
@@ -136,6 +131,6 @@ func (c *CloudFlareUpdate) Update(ctx context.Context, IP string) error {
 		}
 		currentUpdateCount = recordsUpdated
 	}
-	c.log.Debugf("updated %d records", recordsUpdated)
+	logger.Debug("updated Cloudflare records", "records_updated", recordsUpdated)
 	return nil
 }

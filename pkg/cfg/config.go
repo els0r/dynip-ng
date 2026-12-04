@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/els0r/telemetry/logging"
 	yaml "gopkg.in/yaml.v3"
 )
 
@@ -51,11 +52,29 @@ func (s *StateConfig) validate() error {
 
 // LoggingConfig can reconfigure the program logger
 type LoggingConfig struct {
-	// Where are logs written
-	Destination string `yaml:"destination"`
-
-	// Log level
+	// Level is the minimum log level: debug, info, warn or error
 	Level string `yaml:"level"`
+
+	// Encoding is the log line format: logfmt, json or plain
+	Encoding string `yaml:"encoding"`
+
+	// Output is where logs are written: stdout, stderr, devnull or a file path
+	Output string `yaml:"output"`
+}
+
+func (l *LoggingConfig) validate() error {
+	if logging.LevelFromString(l.Level) == logging.LevelUnknown {
+		return fmt.Errorf("logging: unknown level %q", l.Level)
+	}
+	switch logging.Encoding(l.Encoding) {
+	case logging.EncodingLogfmt, logging.EncodingJSON, logging.EncodingPlain:
+	default:
+		return fmt.Errorf("logging: unknown encoding %q", l.Encoding)
+	}
+	if l.Output == "" {
+		return fmt.Errorf("logging: no output provided")
+	}
+	return nil
 }
 
 // DestinationsConfig stores all output destinations
@@ -179,8 +198,9 @@ func New() *Config {
 			Interval: 5, // standard check is every 5 minutes
 		},
 		Logging: &LoggingConfig{
-			Destination: "console", // log to console by default
-			Level:       "INFO",
+			Level:    "info",
+			Encoding: string(logging.EncodingLogfmt),
+			Output:   "stdout",
 		},
 	}
 }
@@ -224,6 +244,9 @@ func (c *Config) validate() error {
 	if c.State == nil {
 		return fmt.Errorf("no state configuration provided")
 	}
+	if c.Logging == nil {
+		return fmt.Errorf("no logging configuration provided")
+	}
 	return nil
 }
 
@@ -235,6 +258,7 @@ func (c *Config) Validate() error {
 		c.Listen,
 		c.State,
 		c.Destinations,
+		c.Logging,
 	} {
 		err := section.validate()
 		if err != nil {

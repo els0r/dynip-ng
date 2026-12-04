@@ -297,3 +297,66 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestLoggingConfig(t *testing.T) {
+	base := `---` + validStateConfig + validListenConfig + `
+destinations:
+    file:
+        template: /path/to/template
+        output: /path/to/output
+`
+	var tests = []struct {
+		name     string
+		logging  string
+		wantErr  string
+		expected LoggingConfig
+	}{
+		{
+			name:     "defaults when section is missing",
+			expected: LoggingConfig{Level: "info", Encoding: "logfmt", Output: "stdout"},
+		},
+		{
+			name:     "partial section keeps remaining defaults",
+			logging:  "logging:\n    level: debug\n",
+			expected: LoggingConfig{Level: "debug", Encoding: "logfmt", Output: "stdout"},
+		},
+		{
+			name:     "all fields set",
+			logging:  "logging:\n    level: WARN\n    encoding: json\n    output: /var/log/dynip.log\n",
+			expected: LoggingConfig{Level: "WARN", Encoding: "json", Output: "/var/log/dynip.log"},
+		},
+		{
+			name:    "unknown level",
+			logging: "logging:\n    level: verbose\n",
+			wantErr: `unknown level "verbose"`,
+		},
+		{
+			name:    "unknown encoding",
+			logging: "logging:\n    encoding: console\n",
+			wantErr: `unknown encoding "console"`,
+		},
+		{
+			name:    "empty output",
+			logging: "logging:\n    output: \"\"\n",
+			wantErr: "no output provided",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := Parse(strings.NewReader(base + test.logging))
+			if test.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+					t.Fatalf("expected error containing %q, got %v", test.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			if *cfg.Logging != test.expected {
+				t.Fatalf("expected %+v, got %+v", test.expected, *cfg.Logging)
+			}
+		})
+	}
+}

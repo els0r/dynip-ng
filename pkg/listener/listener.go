@@ -4,28 +4,30 @@ package listener
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"time"
 
 	"github.com/els0r/dynip-ng/pkg/cfg"
 	"github.com/els0r/dynip-ng/pkg/listener/state"
-	"github.com/els0r/dynip-ng/pkg/logging"
 	"github.com/els0r/dynip-ng/pkg/update"
-	log "github.com/els0r/log"
+	"github.com/els0r/telemetry/logging"
 	"github.com/miekg/dns"
 )
 
 const defaultUpdateTimeout = 30 * time.Second
 
-func (l *Listener) update() {
+func (l *Listener) update(ctx context.Context) {
 	var (
 		err error
 		ip  net.IP
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), defaultUpdateTimeout)
+	ctx, cancel := context.WithTimeout(ctx, defaultUpdateTimeout)
 	defer cancel()
+
+	logger := logging.FromContext(ctx)
 
 	// reset state in case the error is non-nil upon function return
 	defer func(err error) {
@@ -33,7 +35,7 @@ func (l *Listener) update() {
 		if err != nil {
 			serr := l.state.Reset()
 			if serr != nil {
-				l.log.Warnf("failed to reset state: %s", serr)
+				logger.Warn("failed to reset state", "error", serr)
 			}
 			return
 		}
@@ -43,19 +45,19 @@ func (l *Listener) update() {
 	if !l.cfg.IsLAN {
 		ip, err = getLocalAddress(l.cfg.Iface)
 		if err != nil {
-			l.log.Errorf("failed to get IP address on %q: %s", l.cfg.Iface, err)
+			logger.Error("failed to get interface IP address", "error", err)
 			return
 		}
 	} else {
-		l.log.Infof("getting external IP address on %q (lan=%v)", l.cfg.Iface, l.cfg.IsLAN)
+		logger.Info("getting external IP address")
 		// get the IP address via a call to dyn
 		ip, err = getExternalIPAddress(ctx)
 		if err != nil {
-			l.log.Errorf("failed to get external IP address on %q: %s", l.cfg.Iface, err)
+			logger.Error("failed to get external IP address", "error", err)
 			return
 		}
 	}
-	l.log.Debugf("current interface IP is %q", ip)
+	logger.Debug("read current IP", "ip", ip.String())
 
 	// assign read out IPs to state
 	var ips = state.NewMonitoredIPs(ip)
@@ -63,44 +65,45 @@ func (l *Listener) update() {
 	// get stored state
 	storedIPs, err := l.state.Get()
 	if err != nil {
-		l.log.Warnf("failed to get state: %s", err)
+		logger.Warn("failed to get state", "error", err)
 	}
 
 	// check update trigger condition
 	if !state.Equal(storedIPs, ips) {
-		l.log.Infof("IP(s) changed (%s): running destination updates", ips)
+		logger.Info("IP changed, running destination updates", "ipv4", ips.IPv4)
 
 		tstart := time.Now()
 		var numErrors int
 		for _, u := range l.updaters {
-
-			l.log.Debugf("running %s", u.Name())
+			ulogger := logger.With("destination", u.Name())
+			ulogger.Debug("running update")
 
 			// update the IPs at the destination
 			err = u.Update(ctx, ips.IPv4)
 
 			// log errors
 			if err != nil {
-				l.log.Errorf("%s: %s", u.Name(), err)
+				ulogger.Error("destination update failed", "error", err)
 				numErrors++
 			}
 		}
+		durationMs := time.Since(tstart).Milliseconds()
 		if numErrors == 0 {
-			l.log.Infof("all destinations updated in %s", time.Now().Sub(tstart))
+			logger.Info("all destinations updated", "duration_ms", durationMs)
 
 			// write state only if all updates were successful
 			err = l.state.Set(ips)
 			if err != nil {
-				l.log.Warnf("failed to set new state: %s", err)
+				logger.Warn("failed to set new state", "error", err)
 			}
 		} else if numErrors == len(l.updaters) {
-			l.log.Errorf("all destinations encountered update errors. Time elapsed: %s", time.Now().Sub(tstart))
+			logger.Error("all destinations failed to update", "duration_ms", durationMs)
 		} else {
-			l.log.Warnf("some destinations encountered update errors. Time elapsed: %s", time.Now().Sub(tstart))
+			logger.Warn("some destinations failed to update", "failed", numErrors, "total", len(l.updaters), "duration_ms", durationMs)
 		}
 		return
 	}
-	l.log.Debug("IPs are equal. Nothing to do")
+	logger.Debug("IP unchanged, nothing to do")
 }
 
 // Listener listens for IP changes on an interface and updates all its configured destinations
@@ -110,17 +113,11 @@ type Listener struct {
 
 	// units that will receive an update
 	updaters []update.Updater
-
-	// logger for injection
-	log log.Logger
 }
 
 // New creates a new listener
 func New(cfg *cfg.ListenConfig, state state.State, upds ...update.Updater) (*Listener, error) {
 	l := new(Listener)
-
-	// get the program level logger
-	l.log = logging.Get()
 
 	if cfg == nil {
 		return nil, fmt.Errorf("cannot run without listener config")
@@ -133,7 +130,7 @@ func New(cfg *cfg.ListenConfig, state state.State, upds ...update.Updater) (*Lis
 	// opportunistically attempt to load the state
 	_, err := l.state.Get()
 	if err != nil {
-		l.log.Debugf("loading state failed: %s", err)
+		logging.Logger().Debug("loading state failed", "error", err)
 		l.state.Reset()
 	}
 
@@ -143,36 +140,33 @@ func New(cfg *cfg.ListenConfig, state state.State, upds ...update.Updater) (*Lis
 	return l, nil
 }
 
-// Run starts the IP change listener
-func (l *Listener) Run() chan struct{} {
+// Run checks for IP changes right away and then periodically, until ctx is done
+func (l *Listener) Run(ctx context.Context) {
+	ctx = logging.WithFields(ctx, slog.String("iface", l.cfg.Iface), slog.Bool("is_lan", l.cfg.IsLAN))
+	logger := logging.FromContext(ctx)
 
-	l.log.Debugf("running with config: %s", l.cfg)
+	logger.Debug("starting listener", "interval_min", l.cfg.Interval)
 
 	// setup time interval for periodic checks
 	ticker := time.NewTicker(time.Duration(l.cfg.Interval) * time.Minute)
+	defer ticker.Stop()
 
 	// check and update if necessary
-	l.log.Debug("running initial IP update check")
-	l.update()
+	logger.Debug("running initial IP update check")
+	l.update(ctx)
 
 	// go into monitoring mode
-	stopChan := make(chan struct{})
-	go func(stop chan struct{}) {
-		for {
-			select {
-			case <-ticker.C:
-				// check and update if necessary
-				l.log.Debug("running periodic IP update check")
-				l.update()
-			case <-stop:
-				l.log.Info("stopped listening for IP updates")
-
-				ticker.Stop()
-				return
-			}
+	for {
+		select {
+		case <-ticker.C:
+			// check and update if necessary
+			logger.Debug("running periodic IP update check")
+			l.update(ctx)
+		case <-ctx.Done():
+			logger.Info("stopped listening for IP updates")
+			return
 		}
-	}(stopChan)
-	return stopChan
+	}
 }
 
 func getLocalAddress(iface string) (net.IP, error) {
