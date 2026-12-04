@@ -29,17 +29,16 @@ func (l *Listener) update(ctx context.Context) {
 
 	logger := logging.FromContext(ctx)
 
-	// reset state in case the error is non-nil upon function return
-	defer func(err error) {
-		// reset and return
-		if err != nil {
-			serr := l.state.Reset()
-			if serr != nil {
-				logger.Warn("failed to reset state", "error", serr)
-			}
+	// reset state if the update failed, so that the next check re-runs all destination updates.
+	// The closure reads err when the function returns, not when the defer is registered
+	defer func() {
+		if err == nil {
 			return
 		}
-	}(err)
+		if serr := l.state.Reset(); serr != nil {
+			logger.Warn("failed to reset state", "error", serr)
+		}
+	}()
 
 	// get current ip addresses
 	if !l.cfg.IsLAN {
@@ -62,48 +61,49 @@ func (l *Listener) update(ctx context.Context) {
 	// assign read out IPs to state
 	var ips = state.NewMonitoredIPs(ip)
 
-	// get stored state
-	storedIPs, err := l.state.Get()
-	if err != nil {
-		logger.Warn("failed to get state", "error", err)
+	// get stored state. A failed read is treated as "nothing stored", which triggers an update
+	storedIPs, gerr := l.state.Get()
+	if gerr != nil {
+		logger.Warn("failed to get state", "error", gerr)
 	}
 
 	// check update trigger condition
-	if !state.Equal(storedIPs, ips) {
-		logger.Info("IP changed, running destination updates", "ipv4", ips.IPv4)
-
-		tstart := time.Now()
-		var numErrors int
-		for _, u := range l.updaters {
-			ulogger := logger.With("destination", u.Name())
-			ulogger.Debug("running update")
-
-			// update the IPs at the destination
-			err = u.Update(ctx, ips.IPv4)
-
-			// log errors
-			if err != nil {
-				ulogger.Error("destination update failed", "error", err)
-				numErrors++
-			}
-		}
-		durationMs := time.Since(tstart).Milliseconds()
-		if numErrors == 0 {
-			logger.Info("all destinations updated", "duration_ms", durationMs)
-
-			// write state only if all updates were successful
-			err = l.state.Set(ips)
-			if err != nil {
-				logger.Warn("failed to set new state", "error", err)
-			}
-		} else if numErrors == len(l.updaters) {
-			logger.Error("all destinations failed to update", "duration_ms", durationMs)
-		} else {
-			logger.Warn("some destinations failed to update", "failed", numErrors, "total", len(l.updaters), "duration_ms", durationMs)
-		}
+	if state.Equal(storedIPs, ips) {
+		logger.Debug("IP unchanged, nothing to do")
 		return
 	}
-	logger.Debug("IP unchanged, nothing to do")
+	logger.Info("IP changed, running destination updates", "ipv4", ips.IPv4)
+
+	tstart := time.Now()
+	var numErrors int
+	for _, u := range l.updaters {
+		ulogger := logger.With("destination", u.Name())
+		ulogger.Debug("running update")
+
+		// update the IPs at the destination
+		if uerr := u.Update(ctx, ips.IPv4); uerr != nil {
+			ulogger.Error("destination update failed", "error", uerr)
+			numErrors++
+		}
+	}
+	durationMs := time.Since(tstart).Milliseconds()
+
+	switch {
+	case numErrors == 0:
+		logger.Info("all destinations updated", "duration_ms", durationMs)
+
+		// write state only if all updates were successful
+		err = l.state.Set(ips)
+		if err != nil {
+			logger.Warn("failed to set new state", "error", err)
+		}
+	case numErrors == len(l.updaters):
+		err = fmt.Errorf("all %d destination updates failed", numErrors)
+		logger.Error("all destinations failed to update", "duration_ms", durationMs)
+	default:
+		err = fmt.Errorf("%d of %d destination updates failed", numErrors, len(l.updaters))
+		logger.Warn("some destinations failed to update", "failed", numErrors, "total", len(l.updaters), "duration_ms", durationMs)
+	}
 }
 
 // Listener listens for IP changes on an interface and updates all its configured destinations
@@ -184,16 +184,25 @@ func getLocalAddress(iface string) (net.IP, error) {
 		return nil, err
 	}
 
-	// get IP address for interface
+	return firstIPv4(iface, addrs)
+}
+
+// firstIPv4 returns the first IPv4 address in addrs. Only IPv4 is propagated to the
+// destinations, and interfaces commonly list an IPv6 (link-local) address first
+func firstIPv4(iface string, addrs []net.Addr) (net.IP, error) {
 	for _, a := range addrs {
+		var ip net.IP
 		switch v := a.(type) {
 		case *net.IPAddr:
-			return v.IP, nil
+			ip = v.IP
 		case *net.IPNet:
-			return v.IP, nil
+			ip = v.IP
+		}
+		if ip4 := ip.To4(); ip4 != nil {
+			return ip4, nil
 		}
 	}
-	return nil, fmt.Errorf("no IP address found for interface %q", iface)
+	return nil, fmt.Errorf("no IPv4 address found for interface %q", iface)
 }
 
 const (
